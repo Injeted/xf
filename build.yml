@@ -1,0 +1,89 @@
+name: Compilar Vidro
+on: workflow_dispatch
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'Linux' && 'aarch64-linux-android' || '' }}
+      - name: Criar projeto Tauri
+        shell: bash
+        run: |
+          OWNER="${GITHUB_REPOSITORY_OWNER,,}"
+          REPO="${GITHUB_REPOSITORY#*/}"
+          URL="https://$OWNER.github.io/"
+          if [ "${REPO,,}" != "$OWNER.github.io" ]; then URL="$URL$REPO/"; fi
+          mkdir -p src-tauri/src
+          cat > src-tauri/Cargo.toml <<'EOF'
+          [package]
+          name = "vidro"
+          version = "1.0.0"
+          edition = "2021"
+          [lib]
+          name = "vidro_lib"
+          crate-type = ["staticlib", "cdylib", "rlib"]
+          [build-dependencies]
+          tauri-build = { version = "2", features = [] }
+          [dependencies]
+          tauri = { version = "2", features = [] }
+          [profile.release]
+          lto = true
+          strip = true
+          opt-level = "s"
+          EOF
+          cat > src-tauri/tauri.conf.json <<EOF
+          {
+            "productName": "Vidro",
+            "version": "1.0.0",
+            "identifier": "com.vidro.player",
+            "build": { "frontendDist": "$URL" },
+            "app": { "windows": [{ "title": "Vidro", "width": 440, "height": 820 }] },
+            "bundle": { "active": false, "icon": ["icons/icon.png", "icons/icon.ico"] }
+          }
+          EOF
+          echo 'fn main() { tauri_build::build() }' > src-tauri/build.rs
+          cat > src-tauri/src/lib.rs <<'EOF'
+          #[cfg_attr(mobile, tauri::mobile_entry_point)]
+          pub fn run() {
+              tauri::Builder::default()
+                  .run(tauri::generate_context!())
+                  .expect("erro ao abrir o Vidro");
+          }
+          EOF
+          cat > src-tauri/src/main.rs <<'EOF'
+          #![windows_subsystem = "windows"]
+          fn main() { vidro_lib::run() }
+          EOF
+          npx --yes @tauri-apps/cli@2 icon icon-512.png
+
+      - name: Compilar .exe
+        if: runner.os == 'Windows'
+        run: npx --yes @tauri-apps/cli@2 build --no-bundle
+
+      - uses: actions/setup-java@v4
+        if: runner.os == 'Linux'
+        with: { distribution: temurin, java-version: 17 }
+      - name: Compilar APK
+        if: runner.os == 'Linux'
+        run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          npx --yes @tauri-apps/cli@2 android init
+          npx --yes @tauri-apps/cli@2 icon icon-512.png
+          npx --yes @tauri-apps/cli@2 android build --debug --apk --target aarch64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vidro-${{ runner.os }}
+          path: |
+            src-tauri/target/release/vidro.exe
+            src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
