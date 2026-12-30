@@ -1,4 +1,4 @@
-name: Compilar Vidro
+name: Compilar Astrofy
 on: workflow_dispatch
 
 jobs:
@@ -23,15 +23,18 @@ jobs:
           URL="https://$OWNER.github.io/"
           if [ "${REPO,,}" != "$OWNER.github.io" ]; then URL="$URL$REPO/"; fi
           mkdir -p src-tauri/src
-          WIN='"title": "Vidro", "width": 440, "height": 820'
+          # o build Android chama "npm run tauri", então o package.json precisa existir
+          echo '{"private":true,"scripts":{"tauri":"tauri"}}' > package.json
+          npm install -D @tauri-apps/cli@2
+          WIN='"title": "Astrofy", "width": 440, "height": 820'
           if [ "$RUNNER_OS" = "Windows" ]; then WIN="$WIN, \"url\": \"$URL?desktop\", \"transparent\": true, \"windowEffects\": { \"effects\": [\"acrylic\"] }"; fi
           cat > src-tauri/Cargo.toml <<'EOF'
           [package]
-          name = "vidro"
+          name = "astrofy"
           version = "1.0.0"
           edition = "2021"
           [lib]
-          name = "vidro_lib"
+          name = "astrofy_lib"
           crate-type = ["staticlib", "cdylib", "rlib"]
           [build-dependencies]
           tauri-build = { version = "2", features = [] }
@@ -44,9 +47,9 @@ jobs:
           EOF
           cat > src-tauri/tauri.conf.json <<EOF
           {
-            "productName": "Vidro",
+            "productName": "Astrofy",
             "version": "1.0.0",
-            "identifier": "com.vidro.player",
+            "identifier": "com.astrofy.player",
             "build": { "frontendDist": "$URL" },
             "app": { "windows": [{ $WIN }] },
             "bundle": { "active": false, "icon": ["icons/icon.png", "icons/icon.ico"] }
@@ -58,18 +61,19 @@ jobs:
           pub fn run() {
               tauri::Builder::default()
                   .run(tauri::generate_context!())
-                  .expect("erro ao abrir o Vidro");
+                  .expect("erro ao abrir o Astrofy");
           }
           EOF
           cat > src-tauri/src/main.rs <<'EOF'
           #![windows_subsystem = "windows"]
-          fn main() { vidro_lib::run() }
+          fn main() { astrofy_lib::run() }
           EOF
-          npx --yes @tauri-apps/cli@2 icon icon-512.png
+          npm run tauri -- icon icon-512.png
 
       - name: Compilar .exe
         if: runner.os == 'Windows'
-        run: npx --yes @tauri-apps/cli@2 build --no-bundle
+        shell: bash
+        run: npm run tauri -- build --no-bundle
 
       - uses: actions/setup-java@v4
         if: runner.os == 'Linux'
@@ -78,14 +82,14 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
-          npx --yes @tauri-apps/cli@2 android init
-          npx --yes @tauri-apps/cli@2 icon icon-512.png
-          npx --yes @tauri-apps/cli@2 android build --debug --apk --target aarch64
+          npm run tauri -- android init
+          npm run tauri -- icon icon-512.png
+          npm run tauri -- android build --debug --apk --target aarch64
 
       - uses: actions/upload-artifact@v4
         with:
-          name: vidro-${{ runner.os }}
+          name: astrofy-${{ runner.os }}
           path: |
-            src-tauri/target/release/vidro.exe
+            src-tauri/target/release/astrofy.exe
             src-tauri/gen/android/app/build/outputs/apk/**/*.apk
           if-no-files-found: error
