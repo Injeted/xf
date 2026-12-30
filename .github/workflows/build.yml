@@ -84,7 +84,15 @@ jobs:
           export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           npm run tauri -- android init
           npm run tauri -- icon icon-512.png
-          npm run tauri -- android build --debug --apk --target aarch64
+          set -o pipefail
+          npm run tauri -- android build --debug --apk --target aarch64 2>&1 | tee apk.log
+
+      - name: MOSTRAR O ERRO
+        if: failure() && runner.os == 'Linux'
+        shell: bash
+        run: |
+          echo "===== MOTIVO DO ERRO ====="
+          grep -E -A8 "What went wrong|^error|^e: |error(\[E[0-9]+\])?:|Caused by" apk.log | head -60 || tail -60 apk.log
 
       - uses: actions/upload-artifact@v4
         with:
