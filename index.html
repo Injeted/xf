@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Vidro — player para Spotify</title>
+<title>Astrofy — player para Spotify</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <meta name="theme-color" content="#10131f">
@@ -90,12 +90,21 @@ body.away .glass{backdrop-filter:none!important;-webkit-backdrop-filter:none!imp
 body.away *,body.away *::before,body.away *::after{animation-play-state:paused!important}
 html.desk body.in{background:#10121670}
 html.desk body.in #bg{display:none}
+.sm{display:block;position:relative}
+.sm input{color:transparent;caret-color:transparent}
+.sm>span{position:absolute;top:0;bottom:0;overflow:hidden;pointer-events:none;white-space:pre}
+.sm>span>span{display:block;position:relative;top:50%;height:1.4em;margin-top:-.7em;width:max-content;min-width:100%}
+.sm s{text-decoration:none}
+.sm u{position:absolute;left:0;top:.1em;width:2px;height:1.2em;border-radius:2px;background:var(--ink);opacity:0;transition:transform .14s cubic-bezier(.2,.8,.3,1)}
+.sm input:focus+span u{opacity:1;animation:blink 1.1s ease-in-out infinite}
+@keyframes blink{50%{opacity:.15}}
+#bg::before,#bg::after{display:none}
 </style>
 </head>
 <body>
 <div id="bg"><canvas id="drops" aria-hidden="true"></canvas></div>
 <main>
-  <h1>Vidro</h1>
+  <h1>Astrofy</h1>
   <p id="msg" role="status"></p>
   <section id="login" class="glass">
     <p>Cole o Client ID do seu app do Spotify. No painel, cadastre este endereço como Redirect URI:</p>
@@ -277,7 +286,7 @@ setInterval(()=>{if(state&&!state.paused&&!document.hidden)$('seek').value=$('fs
 
 function startPlayer(){
   window.onSpotifyWebPlaybackSDKReady=()=>{
-    player=new Spotify.Player({name:'Vidro',getOAuthToken:cb=>access().then(cb),volume:.8});
+    player=new Spotify.Player({name:'Astrofy',getOAuthToken:cb=>access().then(cb),volume:.8});
     player.addListener('ready',e=>{device=e.device_id});
     player.addListener('not_ready',()=>{device=null});
     player.addListener('player_state_changed',paint);
@@ -292,7 +301,7 @@ function startPlayer(){
 $('enter').onclick=login;
 $('out').onclick=()=>{player?.disconnect();['at','rt','exp'].forEach(k=>store.removeItem(k));location.href=redirect};
 $('more').onclick=()=>{const n=next;$('more').hidden=true;load(n,true)};
-document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{$('q').value='';view(b.dataset.v)});
+document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{$('q').value='';$('q').dispatchEvent(new Event('select'));view(b.dataset.v)});
 let timer;
 $('q').oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>{
   const q=$('q').value.trim();
@@ -321,18 +330,80 @@ $('album').onclick=()=>{
   if(!gl)return;
   const calm=matchMedia('(prefers-reduced-motion:reduce)');
   const rnd=(a,b)=>a+Math.random()*(b-a);
-  const frag=`precision highp float;uniform vec3 b[4];
+  const frag=`precision highp float;uniform vec2 res,cam;uniform float t;
+  float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+  float noise(vec2 p){
+    vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+    return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);
+  }
+  float sq(float x){return x*x;}
+  float stars(vec2 p,float cell,float chance){
+    vec2 id=floor(p/cell),f=p-(id+.2+.6*vec2(hash(id+1.3),hash(id+7.9)))*cell;
+    float h=hash(id);
+    if(h>chance)return 0.;
+    return smoothstep(1.8,0.,length(f))*(.55+.45*sin(t*(1.+h*40.)+h*600.));
+  }
+  float seg(vec2 p,vec2 a,vec2 b){vec2 v=b-a;return length(p-a-v*clamp(dot(p-a,v)/dot(v,v),0.,1.));}
+  float fbm(vec2 p){return noise(p)*.55+noise(p*2.1+7.)*.3+noise(p*4.7+13.)*.15;}
   void main(){
-    float f=0.;vec2 g=vec2(0.);
-    for(int i=0;i<4;i++){vec2 d=gl_FragCoord.xy-b[i].xy;float q=dot(d,d)+1.,v=b[i].z*b[i].z/q;f+=v*v;g+=v*v*d/q;}
-    float len=length(g),sd=(f-1.)/(4.*len+1e-6),a=smoothstep(-1.2,1.2,sd);
-    vec2 n=g/(len+1e-9);
-    float rim=exp(-max(f-1.,0.)*2.2),side=dot(n,vec2(-.707,.707));
-    float spec=rim*(pow(max(side,0.),6.)*.78+pow(max(-side,0.),8.)*.43);
-    float tone=.27+rim*rim*.43+spec;
-    float alpha=clamp(.21+rim*rim*.55+spec,0.,1.);
-    float shadow=smoothstep(.45,1.,f)*.3*(1.-a);
-    gl_FragColor=vec4(vec3(tone,tone,tone+.045)*alpha*a,alpha*a+shadow);
+    vec2 p=gl_FragCoord.xy;
+    float m=min(res.x,res.y);
+    vec2 c=res*vec2(.5,.34)-cam*m*.075,d=p-c;
+    vec3 col=vec3(.003,.004,.01)+vec3(stars(p+cam*m*.012,21.,.16)*.55+stars(p+91.+cam*m*.035,59.,.22));
+
+    // eixo do jato e plano do disco
+    vec2 ax=normalize(vec2(.42+cam.x*.16,1.));
+    float al=dot(d,ax)/m,ac=(d.x*ax.y-d.y*ax.x)/m,a=abs(al);
+    float q=length(d)/m,fwd=step(0.,al);
+
+    // galáxia hospedeira, bem tênue
+    vec2 g=vec2(ac,al*(2.1+cam.y*.45));
+    float gr=length(g),sw=atan(g.y,g.x+1e-4)*2.+log(gr+.02)*7.-t*.06;
+    float arms=.6+.4*sin(sw);
+    col+=vec3(.55,.45,.5)*exp(-gr*7.)*(.12+.4*fbm(g*18.)*arms);
+
+    // jatos relativísticos: o que vem na nossa direção é bem mais brilhante
+    float wob=(fbm(vec2(a*7.-t*.35,fwd*9.))-.5)*a*.07;
+    float x=ac+wob;
+    float wid=.004+a*.028;
+    float spine=exp(-sq(x/(wid*.45))),sheath=exp(-sq(x/(wid*1.7)));
+    float gas=fbm(vec2(a*30.-t*1.3,x/wid*1.2+fwd*5.));
+    float knot=pow(.5+.5*sin(a*38.-t*2.+fbm(vec2(a*9.,1.))*4.),6.);
+    float jet=(spine*(.55+1.3*knot)+sheath*gas*.75)*exp(-a*2.2)*smoothstep(.006,.04,a);
+    col+=mix(vec3(.75,.88,1.),vec3(.28,.38,1.),clamp(a*1.8,0.,1.))*jet*mix(.3,1.25,fwd);
+
+    // lóbulos onde os jatos batem no gás intergaláctico
+    vec2 lp=vec2(ac*1.25,a-.62);
+    float warp=fbm(vec2(ac,al)*11.+t*.03);
+    float lobe=exp(-sq((length(lp)+(warp-.5)*.11)*7.5));
+    float thread=pow(1.-abs(2.*fbm(vec2(ac,al)*24.+warp*3.)-1.),4.);
+    col+=mix(vec3(.6,.25,.75),vec3(.3,.5,1.),warp)*lobe*(.1+.7*thread)*mix(.55,1.,fwd);
+    vec2 hs=vec2(ac,a-.64);
+    col+=vec3(.85,.8,1.)*exp(-dot(hs,hs)*2600.)*mix(.25,.8,fwd);
+
+    // disco de acreção e anel de poeira
+    vec2 e=vec2(ac,al*(3.1+cam.y*.9));
+    float er=length(e),ang=atan(e.y,e.x+1e-4)+t*.5+.22/(er+.03);
+    vec2 cir=vec2(cos(ang),sin(ang));
+    float tex=fbm(cir*2.5+er*55.);
+    float disk=smoothstep(.014,.03,er)*exp(-er*17.);
+    vec3 heat=mix(vec3(.85,.92,1.),vec3(1.,.55,.18),smoothstep(.03,.13,er));
+    col+=heat*disk*(.35+2.4*tex*tex)*1.5;
+    float torus=exp(-sq((er-.17)*17.))*smoothstep(.25,.75,fbm(cir*3.+er*24.)+.12);
+    float near=1.-smoothstep(-.008,.012,al); // metade da frente encobre o brilho
+    col*=1.-torus*near*.82;
+    col+=vec3(.75,.27,.1)*torus*exp(-er*5.)*(.25+.75*(1.-near));
+
+    // núcleo: o ponto mais brilhante, com raios de difração de telescópio
+    float flick=.92+.16*noise(vec2(t*1.4,2.));
+    col+=vec3(1.,.98,.95)*(exp(-q*q*9000.)*3.+exp(-q*48.)*.95)*flick;
+    col+=vec3(.55,.68,1.)*exp(-q*11.)*.26*flick;
+    vec2 k=abs(mat2(.966,.259,-.259,.966)*d);
+    float spike=exp(-k.y/1.3)*exp(-k.x/(m*.11))+exp(-k.x/1.3)*exp(-k.y/(m*.11));
+    col+=vec3(.82,.88,1.)*spike*.75*flick;
+
+    col=1.-exp(-col*1.25);
+    gl_FragColor=vec4(col+(hash(p+fract(t))-.5)/255.,1.);
   }`;
   const prog=gl.createProgram();
   for(const [type,src] of [[gl.VERTEX_SHADER,'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'],[gl.FRAGMENT_SHADER,frag]]){
@@ -345,6 +416,12 @@ $('album').onclick=()=>{
   const loc=gl.getUniformLocation(prog,'b'),data=new Float32Array(12);
   const balls=[.17,.14,.12,.095].map(r=>({x:rnd(.1,.9),y:rnd(.1,.9),vx:rnd(-.09,.09),vy:rnd(-.09,.09),r,p:rnd(0,7),s:rnd(.5,1.3)}));
   let last=0;
+  // câmera segue o cursor no PC e o dedo no celular
+  const goal={x:0,y:0},cam={x:0,y:0};
+  const aim=e=>{goal.x=e.clientX/innerWidth*2-1;goal.y=1-e.clientY/innerHeight*2};
+  addEventListener('pointermove',aim,{passive:true});
+  addEventListener('pointerdown',aim,{passive:true});
+  addEventListener('touchmove',e=>aim(e.touches[0]),{passive:true});
   // entra por um canto ou lado sorteado, apontando para algum ponto da tela
   function spawn(b){
     const m=Math.min(innerWidth,innerHeight)*b.r*1.5,mx=m/innerWidth,my=m/innerHeight;
@@ -359,7 +436,7 @@ $('album').onclick=()=>{
       b.vx+=rnd(-.04,.04)*dt;b.vy+=rnd(-.04,.04)*dt;
       for(const o of balls){
         const dx=o.x-b.x,dy=o.y-b.y,d=Math.hypot(dx,dy);
-        if(d>.05&&d<.35){b.vx+=dx/d*.008*dt;b.vy+=dy/d*.008*dt}
+        if(d>.04&&d<.7){b.vx+=dx/d*.022*dt;b.vy+=dy/d*.022*dt}
       }
       const v=Math.hypot(b.vx,b.vy),k=v>.13?.13/v:v<.05?.05/(v+.001):1;
       b.vx*=k;b.vy*=k;b.x+=b.vx*dt;b.y+=b.vy*dt;
@@ -370,7 +447,7 @@ $('album').onclick=()=>{
   function draw(ms){
     const m=Math.min(c.width,c.height);
     balls.forEach((b,i)=>data.set([b.x*c.width,(1-b.y)*c.height,m*b.r*(1+.08*Math.sin(ms/1000*b.s+b.p))],i*3));
-    gl.uniform3fv(loc,data);gl.drawArrays(gl.TRIANGLES,0,3);
+    gl.uniform2f(gl.getUniformLocation(prog,'res'),c.width,c.height);gl.uniform2f(gl.getUniformLocation(prog,'cam'),cam.x,cam.y);gl.uniform1f(gl.getUniformLocation(prog,'t'),(ms/1000)%600);gl.drawArrays(gl.TRIANGLES,0,3);
   }
   function size(){
     const s=Math.min(devicePixelRatio||1,1.5);
@@ -379,7 +456,10 @@ $('album').onclick=()=>{
   }
   function loop(ms){
     requestAnimationFrame(loop);
-    if(calm.matches||$('login').hidden||ms-last<33)return;
+    const moving=Math.abs(goal.x-cam.x)+Math.abs(goal.y-cam.y)>.004;
+    if(calm.matches||$('login').hidden||ms-last<(moving?15:33))return;
+    const ease=1-Math.exp(-Math.min(.05,(ms-last)/1000)*5);
+    cam.x+=(goal.x-cam.x)*ease;cam.y+=(goal.y-cam.y)*ease;
     move(Math.min(.05,(ms-last)/1000));
     last=ms;draw(ms);
   }
@@ -426,6 +506,48 @@ if(store.desktop)document.documentElement.classList.add('desk');
 const focus=on=>document.body.classList.toggle('away',!on);
 addEventListener('blur',()=>focus(false));addEventListener('focus',()=>focus(true));
 document.addEventListener('visibilitychange',()=>focus(!document.hidden));
+
+// digitação suave: letras surgem aos poucos e o cursor desliza
+for(const el of [$('cid'),$('q')]){
+  const wrap=document.createElement('span');wrap.className='sm';
+  el.before(wrap);wrap.append(el);
+  wrap.insertAdjacentHTML('beforeend','<span aria-hidden="true"><span><span></span><u></u></span></span>');
+  const view=wrap.lastChild,line=view.firstChild,[txt,cur]=line.children;
+  let old='';
+  const draw=()=>{
+    const v=el.value;
+    if(v!==old){
+      let a=0,z=0;
+      while(a<old.length&&a<v.length&&old[a]===v[a])a++;
+      while(z<old.length-a&&z<v.length-a&&old[old.length-1-z]===v[v.length-1-z])z++;
+      for(let i=old.length-z-1;i>=a;i--){
+        const s=txt.children[i];
+        // cópia que some no lugar da letra apagada
+        const g=s.cloneNode(true);
+        g.style.cssText=`position:absolute;top:0;left:${s.offsetLeft}px`;
+        line.append(g);
+        g.animate([{opacity:1,filter:'none',transform:'none'},{opacity:0,filter:'blur(4px)',transform:'translateY(9px) scale(.7)'}],{duration:170,easing:'ease-in'}).onfinish=()=>g.remove();
+        s.remove();
+      }
+      const ref=txt.children[a]||null;
+      for(const ch of v.slice(a,v.length-z).split('')){
+        const s=document.createElement('s');s.textContent=ch;txt.insertBefore(s,ref);
+        s.animate([{opacity:0,filter:'blur(4px)'},{opacity:1,filter:'none'}],{duration:220,easing:'ease-out'});
+      }
+      old=v;
+    }
+    const css=getComputedStyle(el);
+    view.style.left=el.offsetLeft+parseFloat(css.borderLeftWidth)+parseFloat(css.paddingLeft)+'px';
+    view.style.right=parseFloat(css.borderRightWidth)+parseFloat(css.paddingRight)+'px';
+    const i=el.selectionStart??v.length;
+    const x=i<v.length?txt.children[i].offsetLeft:txt.offsetWidth&&[...txt.children].reduce((n,s)=>n+s.getBoundingClientRect().width,0);
+    cur.style.transform=`translateX(${x}px)`;
+    line.style.transform=`translateX(${-el.scrollLeft}px)`;
+  };
+  for(const e of ['input','keyup','click','focus','scroll','select','search'])el.addEventListener(e,()=>requestAnimationFrame(draw));
+  document.addEventListener('selectionchange',()=>document.activeElement===el&&draw());
+  draw();
+}
 
 (async()=>{
   const p=new URLSearchParams(location.search);
