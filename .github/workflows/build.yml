@@ -26,6 +26,8 @@ jobs:
           # o build Android chama "npm run tauri", então o package.json precisa existir
           echo '{"private":true,"scripts":{"tauri":"tauri"}}' > package.json
           npm install -D @tauri-apps/cli@2
+          # no APK, o Gradle roda o npm de dentro de src-tauri
+          cp package.json src-tauri/package.json
           WIN='"title": "Astrofy", "width": 440, "height": 820'
           if [ "$RUNNER_OS" = "Windows" ]; then WIN="$WIN, \"url\": \"$URL?desktop\", \"transparent\": true, \"windowEffects\": { \"effects\": [\"acrylic\"] }"; fi
           cat > src-tauri/Cargo.toml <<'EOF'
