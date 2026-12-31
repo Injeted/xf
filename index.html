@@ -185,6 +185,25 @@ body.in{padding-right:326px}
 #panel{display:block;position:fixed;right:8px;top:8px;bottom:112px;width:296px;overflow:auto;border-radius:24px;padding:14px}
 #pimg{width:100%;height:auto;aspect-ratio:1;border-radius:18px}
 }
+/* biblioteca e painel com o mesmo vidro das músicas */
+#side,#panel{background:#ffffff0a}
+#side .row{background:#ffffff0a;box-shadow:inset 1.5px 1.5px 1px -1px #ffffffc0,inset -1.5px -1.5px 1px -1px #ffffff80,inset 0 0 18px #ffffff14;margin-bottom:6px}
+.hero{display:flex;gap:22px;align-items:flex-end;margin:10px 0 18px}
+.hero>img{width:clamp(130px,22vw,220px);height:auto;aspect-ratio:1;border-radius:22px}
+.hero .t h2{font-size:clamp(28px,6vw,68px);line-height:1.05;letter-spacing:-.04em;overflow-wrap:anywhere}
+.hero small{text-align:left;margin-top:8px}
+.acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
+.acts input,.acts select{width:auto;flex:1;min-width:140px}
+.acts select option{color:#000}
+.acts .big{width:58px;height:58px;padding:0;font-size:22px}
+.tr{display:grid;grid-template-columns:28px 48px minmax(0,1fr) 44px;gap:12px;align-items:center}
+.tr .col{display:none}
+.tr>span{color:var(--soft);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.th{padding:0 8px 8px}
+@media(min-width:900px){.tr{grid-template-columns:28px 48px minmax(0,2fr) minmax(0,1.3fr) 110px 44px}.tr .col{display:block}}
+#lyrics{height:42dvh;overflow:auto;position:relative;margin-top:12px;font-size:21px;font-weight:700;line-height:1.35}
+#lyrics p{margin:12px 0;opacity:.45;transition:opacity .4s,transform .4s;cursor:pointer}
+#lyrics p.now{opacity:1;transform:scale(1.05)}
 </style>
 </head>
 <body>
@@ -228,6 +247,9 @@ body.in{padding-right:326px}
   <img id="big" alt="">
   <h2 id="ftitle">Nada tocando</h2><p id="fartist"></p>
   <button id="album" class="pill">Ver álbum</button>
+  <button id="lyr" class="pill">Letra</button>
+  <button id="radio" class="pill">Rádio</button>
+  <div id="lyrics" hidden></div>
   <input id="fseek" type="range" min="0" max="1" value="0" aria-label="Posição na música">
   <div class="ctl">
     <button id="shuf" aria-label="Aleatório">🔀︎</button>
@@ -292,7 +314,7 @@ async function api(path,method='GET',body){
 
 function row(item,onclick,card){
   const b=document.createElement('button');b.className='row'+(card?' card':'')+(item.type==='artist'?' artist':'');
-  const img=new Image();img.loading='lazy';img.alt='';
+  const img=new Image();img.loading='lazy';img.decoding='async';img.alt='';
   const images=(item.album||item).images;
   if(images?.length)img.src=images[card?0:images.length-1].url;
   const d=document.createElement('div');d.className='t';
@@ -389,15 +411,100 @@ async function home(){
   section('Seus artistas',async()=>(await api('/me/top/artists?limit=10')).items,true);
   section('Suas mais ouvidas',async()=>(await api('/me/top/tracks?limit=20')).items,true);
 }
-async function discoverPage(){
-  chips('discover');
-  const mine=version,items=await discover();
+const time=ms=>Math.floor(ms/60000)+':'+String(Math.floor(ms/1000)%60).padStart(2,'0');
+async function trackPage(type,id){
+  const mine=version,liked=type==='liked';
+  const info=liked?{name:'Músicas Curtidas'}:await api('/'+type+'s/'+id);
   if(mine!==version)return;
-  const d=el('div','head'),p=el('button','pill glass','▶︎ Tocar tudo'),r=el('button','pill glass','Gerar outra');
-  p.onclick=()=>play({uris:items.map(t=>t.uri)}).catch(e=>say(e.message));
-  r.onclick=()=>{store.removeItem('disc');route()};
-  const box=el('div','rows');
-  d.append(el('h2','','Descobertas do dia'),p,r);$('list').append(d,box);fill(box,items);
+  const hero=el('div','hero'),cover=new Image(),text=el('div','t'),meta=el('small','');
+  cover.alt='';if(info.images?.[0])cover.src=info.images[0].url;else if(liked)hero.classList.add('liked');
+  text.append(el('span','',type==='album'?'Álbum':'Playlist'),el('h2','',info.name),meta);
+  hero.append(cover,text);
+  const acts=el('div','acts'),go_=el('button','pill glass big','▶︎'),mix=el('button','pill glass','🔀︎ Aleatório'),find=el('input','pill glass'),sort=el('select','pill glass');
+  find.type='search';find.placeholder='Buscar na lista';
+  for(const [v,n] of [['','Ordem personalizada'],['name','Título'],['artist','Artista'],['album','Álbum'],['added','Adicionadas por último'],['ms','Duração']]){const o=el('option','',n);o.value=v;sort.append(o)}
+  acts.append(go_,mix,find,sort);
+  const head=el('div','tr th'),box=el('div','rows');
+  for(const n of ['#','','Título','Álbum','Adicionada em','Tempo'])head.append(el('span',n==='Álbum'||n==='Adicionada em'?'col':'',n));
+  $('list').append(hero,acts,head,box);
+  const all=[];let shown=[];
+  const start=i=>{
+    if(!liked&&!find.value&&!sort.value)return play({context_uri:info.uri,offset:{uri:shown[i].uri}});
+    return play({uris:shown.slice(i,i+50).map(t=>t.uri)});
+  };
+  const line=(t,i)=>{
+    const b=el('button','row tr'),img=new Image(),d=el('div','t');
+    img.loading='lazy';img.alt='';if(t.img)img.src=t.img;
+    d.append(el('b','',t.name),el('span','',t.artist));
+    b.append(el('span','',String(i+1)),img,d,el('span','col',t.album),el('span','col',t.added?new Date(t.added).toLocaleDateString('pt-BR',{dateStyle:'medium'}):''),el('span','',time(t.ms)));
+    b.onclick=()=>start(i).catch(e=>say(e.message));
+    return b;
+  };
+  const render=()=>{
+    const q=find.value.toLowerCase(),k=sort.value;
+    shown=all.filter(t=>(t.name+' '+t.artist+' '+t.album).toLowerCase().includes(q));
+    if(k)shown.sort((a,b)=>k==='ms'?a.ms-b.ms:k==='added'?(b.added||'').localeCompare(a.added||''):a[k].localeCompare(b[k]));
+    box.replaceChildren(...shown.map(line));
+  };
+  find.oninput=sort.onchange=render;
+  go_.onclick=()=>shown.length&&start(0).catch(e=>say(e.message));
+  mix.onclick=async()=>{
+    if(!shown.length)return;
+    try{await play(liked?{uris:shuffle([...shown]).slice(0,50).map(t=>t.uri)}:{context_uri:info.uri});if(!liked)await mode('shuffle?state=true')}catch(e){say(e.message)}
+  };
+  let path=liked?'/me/tracks?limit=50':'/'+type+'s/'+id+(type==='album'?'/tracks?limit=50':'/items?limit=50');
+  try{
+    while(path&&mine===version){
+      const j=await api(path);if(mine!==version)return;
+      for(const x of j.items){
+        const t=type==='album'?x:x.item||x.track;
+        if(!t?.uri)continue;
+        const al=t.album||info;
+        all.push({uri:t.uri,name:t.name,artist:(t.artists||[]).map(a=>a.name).join(', '),album:al.name||'',img:al.images?.at(-1)?.url,added:x.added_at,ms:t.duration_ms});
+      }
+      meta.textContent=[info.owner?.display_name,all.length+' músicas',Math.round(all.reduce((n,t)=>n+t.ms,0)/60000)+' min'].filter(Boolean).join(' • ');
+      render();path=j.next;
+    }
+  }catch{say('O Spotify não libera a lista desta playlist, mas dá para tocar.');go_.onclick=()=>play({context_uri:info.uri}).catch(e=>say(e.message))}
+}
+// descobertas com dados de ouvintes do Last.fm
+const lf=async(method,p)=>{
+  const j=await (await fetch('https://ws.audioscrobbler.com/2.0/?'+new URLSearchParams({method,api_key:store.lfm,format:'json',...p}))).json();
+  if(j.error)throw new Error('Last.fm: '+j.message);return j;
+};
+async function onSpotify(list){
+  const out=[];
+  for(let i=0;i<list.length&&out.length<30;i+=4){
+    const found=await Promise.all(list.slice(i,i+4).map(x=>search('track:"'+x.name+'" artist:"'+(x.artist.name||x.artist)+'"','track').then(r=>r[0]).catch(()=>null)));
+    for(const t of found)if(t&&!out.some(o=>o.id===t.id))out.push({id:t.id,uri:t.uri,type:'track',name:t.name,artists:t.artists.map(a=>({name:a.name})),album:{images:t.album.images}});
+  }
+  return out;
+}
+async function cached(key,days,make){
+  try{const c=JSON.parse(store[key]||'null');if(c&&c.until>Date.now())return c.items}catch{}
+  const items=await make();
+  if(items.length)store[key]=JSON.stringify({until:Date.now()+days*864e5,items});
+  return items;
+}
+const similar=async t=>(await lf('track.getsimilar',{artist:t.artists[0].name,track:t.name,limit:12,autocorrect:1})).similartracks?.track||[];
+const weekly=()=>cached('lfWeek',7,async()=>{
+  const [top,rec]=await Promise.all(['/me/top/tracks?limit=20','/me/player/recently-played?limit=30'].map(p=>api(p)));
+  const mine=[...top.items,...rec.items.map(x=>x.track)],known=new Set(mine.map(t=>t.name.toLowerCase()));
+  const lists=await Promise.all(shuffle([...mine]).slice(0,10).map(t=>similar(t).catch(()=>[])));
+  return onSpotify(shuffle(lists.flat().filter(x=>!known.has(x.name.toLowerCase()))).slice(0,48));
+});
+function discoverPage(){
+  chips('discover');
+  if(!store.lfm){
+    const box=el('div','acts'),i=el('input','pill glass'),b=el('button','pill glass','Ativar');
+    i.placeholder='API key do Last.fm';
+    b.onclick=()=>{if(i.value.trim()){store.lfm=i.value.trim();route()}};
+    box.append(i,b);
+    $('list').append(el('h2','','Ativar descobertas'),el('p','','Crie uma chave grátis em last.fm/api/account/create e cole aqui.'),box);return;
+  }
+  section('Descobertas da semana',weekly,true);
+  section('Em alta no Brasil',()=>cached('lfBr',1,async()=>onSpotify((await lf('geo.gettoptracks',{country:'brazil',limit:30})).tracks.track)),true);
+  section('Em alta no mundo',()=>cached('lfTop',1,async()=>onSpotify((await lf('chart.gettoptracks',{limit:30})).tracks.track)),true);
 }
 async function side(){
   const box=$('side');box.replaceChildren(el('h3','','Sua Biblioteca'),likedItem());
@@ -452,8 +559,8 @@ function route(){
   const fail=e=>say(e.message);
   if(v==='search')searchPage($('q').value.trim());
   else if(v==='library')$('list').append(likedItem()),section('Suas playlists',async()=>(await api('/me/playlists?limit=50')).items,true);
-  else if(v==='liked')liked('/me/tracks?limit=30').catch(fail);
-  else if(v==='artist'||v==='album'||v==='playlist')detail(v,id).catch(fail);
+  else if(v==='liked'||v==='album'||v==='playlist')trackPage(v,id).catch(fail);
+  else if(v==='artist')detail(v,id).catch(fail);
   else if(v==='discover')discoverPage().catch(fail);
   else if(v==='news'){chips('news');section('Novidades dos seus artistas',news,true);section('Lançamentos',()=>search('tag:new','album'),true)}
   else home();
@@ -704,7 +811,7 @@ for(const el of [$('cid'),$('q')]){
   function loop(ms){
     requestAnimationFrame(loop);
     const k=document.body.classList;
-    if(calm.matches||k.contains('away')||ms-last<33)return;
+    if(calm.matches||k.contains('away')||ms<(window.busy||0)||ms-last<(document.documentElement.classList.contains('touch')?33:15))return;
     move(Math.min(.05,(ms-last)/1000));
     last=ms;draw(ms);
   }
@@ -724,11 +831,48 @@ if(window.lensFor){
       f='url(#'+id+') blur(3px) saturate(1.8) brightness(1.1)';
     }
     e.style.backdropFilter=f;
-  }));
+  }),{rootMargin:'120px'});
   new MutationObserver(list=>list.forEach(m=>m.addedNodes.forEach(n=>{
     if(n.nodeType===1)(n.matches('.row')?[n]:[...n.querySelectorAll('.row')]).forEach(r=>seen.observe(r));
   }))).observe(document.body,{childList:true,subtree:true});
 }
+
+// letras do LRCLIB, sincronizadas quando existirem
+let lyricId,lines=[],active;
+async function lyrics(){
+  const t=state?.track_window.current_track,box=$('lyrics');
+  if(!t||box.hidden||lyricId===t.id)return;
+  lyricId=t.id;lines=[];active=null;box.textContent='Procurando letra…';
+  try{
+    const q={track_name:t.name,artist_name:t.artists[0].name};
+    let r=await fetch('https://lrclib.net/api/get?'+new URLSearchParams({...q,album_name:t.album.name,duration:Math.round(state.duration/1000)}));
+    let j=r.ok?await r.json():null;
+    if(!j){const all=await (await fetch('https://lrclib.net/api/search?'+new URLSearchParams(q))).json();j=all.find(x=>x.syncedLyrics&&Math.abs(x.duration*1000-state.duration)<4000)||all.find(x=>x.plainLyrics)}
+    if(lyricId!==t.id)return;
+    box.replaceChildren();
+    const synced=j?.syncedLyrics&&Math.abs((j.duration||0)*1000-state.duration)<6000;
+    for(const raw of (synced?j.syncedLyrics:j?.plainLyrics||'').split('\n')){
+      const m=raw.match(/^\[(\d+):([\d.]+)\]\s*(.*)/),p=el('p','',m?m[3]||'♪':raw);
+      if(m){const at=(+m[1]*60+ +m[2])*1000;lines.push([at,p]);p.onclick=()=>player.seek(at)}
+      box.append(p);
+    }
+    if(!box.textContent.trim())box.textContent=j?.instrumental?'Música instrumental.':'Não há letra disponível para esta música.';
+  }catch{box.textContent='Não consegui buscar a letra.';lyricId=null}
+}
+setInterval(()=>{
+  if($('lyrics').hidden||!$('full').open)return;
+  lyrics();
+  if(!state||!lines.length)return;
+  const now=state.position+(state.paused?0:Date.now()-state.at),cur=lines.findLast(l=>l[0]<=now+200)?.[1];
+  if(cur&&cur!==active){active?.classList.remove('now');cur.classList.add('now');active=cur;$('lyrics').scrollTo({top:cur.offsetTop-$('lyrics').clientHeight/2,behavior:'smooth'})}
+},300);
+$('lyr').onclick=()=>{const b=$('lyrics');b.hidden=!b.hidden;$('big').hidden=!b.hidden;lyrics()};
+$('radio').onclick=async()=>{
+  const t=state?.track_window.current_track;if(!t)return;
+  if(!store.lfm){after='discover';history.back();return}
+  try{const list=await onSpotify((await similar(t)).slice(0,12));if(list.length)await play({uris:[t.uri,...list.map(x=>x.uri)]});queue()}catch(e){say(e.message)}
+};
+addEventListener('scroll',()=>window.busy=performance.now()+180,{passive:true,capture:true});
 
 (async()=>{
   const p=new URLSearchParams(location.search);
