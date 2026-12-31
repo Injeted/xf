@@ -28,7 +28,7 @@ jobs:
           npm install -D @tauri-apps/cli@2
           # no APK, o Gradle roda o npm de dentro de src-tauri
           cp package.json src-tauri/package.json
-          WIN='"title": "Astrofy", "width": 440, "height": 820'
+          WIN='"title": "Astrofy", "width": 800, "height": 600'
           if [ "$RUNNER_OS" = "Windows" ]; then WIN="$WIN, \"url\": \"$URL?desktop\", \"transparent\": true, \"windowEffects\": { \"effects\": [\"acrylic\"] }"; fi
           cat > src-tauri/Cargo.toml <<'EOF'
           [package]
@@ -42,6 +42,8 @@ jobs:
           tauri-build = { version = "2", features = [] }
           [dependencies]
           tauri = { version = "2", features = [] }
+          [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+          tauri-plugin-window-state = "2"
           [profile.release]
           lto = true
           strip = true
@@ -61,7 +63,10 @@ jobs:
           cat > src-tauri/src/lib.rs <<'EOF'
           #[cfg_attr(mobile, tauri::mobile_entry_point)]
           pub fn run() {
-              tauri::Builder::default()
+              let builder = tauri::Builder::default();
+              #[cfg(desktop)]
+              let builder = builder.plugin(tauri_plugin_window_state::Builder::default().build());
+              builder
                   .run(tauri::generate_context!())
                   .expect("erro ao abrir o Astrofy");
           }
